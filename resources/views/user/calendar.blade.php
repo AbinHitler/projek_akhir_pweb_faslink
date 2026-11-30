@@ -16,8 +16,8 @@
     <label for="calendarFacility" class="form-label">Pilih fasilitas</label>
     <select id="calendarFacility" class="form-select" style="max-width: 420px">
         <option value="">Semua fasilitas</option>
-        @foreach(['Aula Serbaguna', 'Ruang Seminar', 'Proyektor', 'Sound System'] as $facility)
-            <option value="{{ $facility }}">{{ $facility }}</option>
+        @foreach($facilities as $facility)
+            <option value="{{ $facility->id }}">{{ $facility->name }}</option>
         @endforeach
     </select>
     <div class="d-flex flex-wrap gap-3 mt-3 small">
@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', function () {
         events: {
             url: @json(route('user.calendar.events')),
             extraParams: function () {
-                return { facility_name: facilitySelect.value };
+                return { facility_id: facilitySelect.value };
             }
         },
         eventDidMount: function (info) {

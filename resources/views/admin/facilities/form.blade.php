@@ -1,48 +1,283 @@
 @extends('layouts.app')
-@php $edit = $f !== null; @endphp
+
+@php
+    $facility = $facility ?? new \App\Models\Facility();
+    $edit = $facility->exists;
+    $currentType = old('type', $facility->type);
+    $isEditingBarang = $edit && $facility->type === 'barang';
+@endphp
+
 @section('title', $edit ? 'Ubah Fasilitas' : 'Tambah Fasilitas')
-@section('back')<a class="back-link" href="{{ route('admin.facilities') }}"><i class="bi bi-arrow-left"></i> Kembali ke Kelola Fasilitas</a>@endsection
+
+@section('back')
+    <a class="back-link" href="{{ route('admin.facilities') }}">
+        <i class="bi bi-arrow-left"></i> Kembali ke Kelola Fasilitas
+    </a>
+@endsection
 
 @section('content')
-@php
-    $gedung = collect(config('faslink.facilities'))->where('jenis', 'gedung');
-    $v = fn ($k, $d = '') => $edit ? ($f[$k] ?? $d) : $d;
-@endphp
-<form class="card-soft demo-form" novalidate data-success="{{ $edit ? 'Perubahan fasilitas tersimpan (simulasi).' : 'Fasilitas baru ditambahkan (simulasi).' }}">
-  <h3>{{ $edit ? 'Ubah Fasilitas: ' . $f['nama'] : 'Tambah Fasilitas Baru' }}</h3>
-  <div class="row g-3">
-    <div class="col-md-6">
-      <label class="form-label" for="fJenis">Jenis fasilitas <span class="req">*</span></label>
-      <select class="form-select" id="fJenis" required>
-        <option value="">Pilih jenis</option>
-        @foreach(['gedung' => 'Gedung', 'ruangan' => 'Ruangan', 'barang' => 'Barang'] as $val => $txt)<option value="{{ $val }}" @selected($v('jenis') === $val)>{{ $txt }}</option>@endforeach
-      </select><div class="invalid-feedback">Pilih jenis fasilitas.</div>
+
+<form class="card-soft" method="POST"
+    action="{{ $edit ? route('admin.facilities.update', $facility) : route('admin.facilities.store') }}">
+
+    @csrf
+
+    @if($edit)
+        @method('PUT')
+    @endif
+
+    <h3>{{ $edit ? 'Ubah Fasilitas: '.$facility->name : 'Tambah Fasilitas Baru' }}</h3>
+
+    @if ($errors->any())
+        <div class="alert alert-danger">
+            <ul class="mb-0">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
+    <div class="row g-3">
+
+        {{-- Jenis Fasilitas --}}
+        <div class="col-md-6">
+            <label class="form-label" for="type">
+                Jenis Fasilitas <span class="req">*</span>
+            </label>
+            <select class="form-select" id="type" name="type" required>
+                <option value="">Pilih Jenis</option>
+                @foreach([
+                    'gedung' => 'Gedung',
+                    'ruangan' => 'Ruangan',
+                    'barang' => 'Barang'
+                ] as $value => $label)
+                    <option value="{{ $value }}" @selected($currentType === $value)>
+                        {{ $label }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        {{-- Nama Fasilitas --}}
+        <div class="col-md-6">
+            <label class="form-label" for="name">
+                Nama Fasilitas <span class="req">*</span>
+            </label>
+            <input type="text"
+                class="form-control"
+                id="name"
+                name="name"
+                maxlength="150"
+                value="{{ old('name', $facility->name) }}"
+                required>
+        </div>
+
+        {{-- Gedung Induk --}}
+        <div class="col-md-6" id="parentField">
+            <label class="form-label" for="parent_id">Gedung Induk</label>
+            <select class="form-select" id="parent_id" name="parent_id">
+                <option value="">Pilih Gedung</option>
+                @foreach($buildings as $building)
+                    <option value="{{ $building->id }}"
+                        @selected((string)old('parent_id', $facility->parent_id) === (string)$building->id)>
+                        {{ $building->name }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        {{-- Kategori --}}
+        <div class="col-md-6" id="categoryField">
+            <label class="form-label" for="category_id">Kategori</label>
+            <select class="form-select" id="category_id" name="category_id">
+                <option value="">Pilih Kategori</option>
+                @foreach($categories as $category)
+                    <option value="{{ $category->id }}"
+                        @selected((string)old('category_id', $facility->category_id) === (string)$category->id)>
+                        {{ $category->name }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        {{-- Lokasi --}}
+        <div class="col-md-6">
+            <label class="form-label" for="location">Lokasi</label>
+            <input type="text"
+                class="form-control"
+                id="location"
+                name="location"
+                maxlength="255"
+                value="{{ old('location', $facility->location) }}">
+        </div>
+
+        {{-- Kapasitas Ruangan --}}
+        <div class="col-md-6" id="capacityField">
+            <label class="form-label" for="capacity">Kapasitas Ruangan</label>
+            <input type="number"
+                min="1"
+                step="1"
+                class="form-control"
+                id="capacity"
+                name="capacity"
+                value="{{ old('capacity', $facility->capacity) }}">
+        </div>
+
+        {{-- Stok Barang --}}
+<div class="col-md-6" id="stockField">
+
+    @if($edit && $facility->type === 'barang')
+        <label class="form-label" for="stock_current">
+            Stok Saat Ini
+        </label>
+        <input type="number"
+            class="form-control"
+            id="stock_current"
+            value="{{ $facility->stock_total ?? 0 }}"
+            readonly>
+    @endif
+
+    <label class="form-label mt-2" for="stock_total">
+        {{ $edit && $facility->type === 'barang' ? 'Tambahan Stok' : 'Jumlah Stok Awal' }}
+    </label>
+
+    <input type="number"
+        min="0"
+        step="1"
+        class="form-control"
+        id="stock_total"
+        name="{{ $edit && $facility->type === 'barang' ? 'stock_addition' : 'stock_total' }}"
+        value="{{ old($edit && $facility->type === 'barang' ? 'stock_addition' : 'stock_total', 0) }}">
+
+    @if($edit && $facility->type === 'barang')
+        <small class="text-muted">
+            Masukkan jumlah stok yang ingin ditambahkan.
+        </small>
+    @endif
+
+</div>
+        {{-- Stok Rusak --}}
+        <div class="col-md-6" id="damagedField">
+            <label class="form-label" for="stock_damaged">Jumlah Stok Rusak</label>
+            <input type="number"
+                min="0"
+                step="1"
+                class="form-control"
+                id="stock_damaged"
+                name="stock_damaged"
+                value="{{ old('stock_damaged', $facility->stock_damaged ?? 0) }}">
+        </div>
+
+        {{-- Kondisi --}}
+        <div class="col-md-6">
+            <label class="form-label" for="condition">
+                Kondisi <span class="req">*</span>
+            </label>
+            <select class="form-select" id="condition" name="condition" required>
+                @foreach([
+                    'baik' => 'Baik',
+                    'rusak' => 'Rusak',
+                    'pemeliharaan' => 'Pemeliharaan'
+                ] as $value => $label)
+                    <option value="{{ $value }}"
+                        @selected(old('condition', $facility->condition ?? 'baik') === $value)>
+                        {{ $label }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        {{-- Status --}}
+        <div class="col-md-6">
+            <label class="form-label" for="status">
+                Status <span class="req">*</span>
+            </label>
+            <select class="form-select" id="status" name="status" required>
+                @foreach([
+                    'aktif' => 'Aktif',
+                    'tidak_aktif' => 'Tidak Aktif'
+                ] as $value => $label)
+                    <option value="{{ $value }}"
+                        @selected(old('status', $facility->status ?? 'aktif') === $value)>
+                        {{ $label }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        {{-- Penanggung Jawab --}}
+        <div class="col-md-6">
+            <label class="form-label" for="responsible">Penanggung Jawab</label>
+            <input type="text"
+                class="form-control"
+                id="responsible"
+                name="responsible"
+                maxlength="150"
+                value="{{ old('responsible', $facility->responsible) }}">
+        </div>
+
+        {{-- Deskripsi --}}
+        <div class="col-12">
+            <label class="form-label" for="description">Deskripsi</label>
+            <textarea class="form-control"
+                id="description"
+                name="description"
+                rows="3"
+                maxlength="2000">{{ old('description', $facility->description) }}</textarea>
+        </div>
+
     </div>
-    <div class="col-md-6"><label class="form-label" for="fNama">Nama fasilitas <span class="req">*</span></label><input class="form-control" id="fNama" required maxlength="100" value="{{ $v('nama') }}"><div class="invalid-feedback">Nama fasilitas wajib diisi.</div></div>
-    <div class="col-md-6">
-      <label class="form-label" for="fInduk">Gedung induk <span class="req">*</span></label>
-      <select class="form-select" id="fInduk"><option value="">Pilih gedung</option>@foreach($gedung as $g)<option @selected($v('lokasi') === $g['nama'])>{{ $g['nama'] }}</option>@endforeach<option>Gedung Fakultas</option></select>
-      <div class="invalid-feedback">Pilih gedung induk ruangan.</div>
+    <div class="d-flex justify-content-end gap-2 mt-4">
+        <a class="btn btn-light" href="{{ route('admin.facilities') }}">
+            Batal
+        </a>
+
+        <button class="btn btn-primary" type="submit">
+            {{ $edit ? 'Simpan Perubahan' : 'Simpan Fasilitas' }}
+        </button>
     </div>
-    <div class="col-md-6"><label class="form-label" for="fKategori">Kategori <span class="req">*</span></label><input class="form-control" id="fKategori" required maxlength="60" placeholder="Contoh: Elektronik" value="{{ $v('kategori') }}"><div class="invalid-feedback">Kategori wajib diisi.</div></div>
-    <div class="col-md-6"><label class="form-label" id="fJumlahLabel" for="fJumlah">Kapasitas / stok</label><input type="number" class="form-control" id="fJumlah" min="1" step="1" value="{{ $v('jumlah') }}"><div class="invalid-feedback">Isi angka bilangan bulat minimal 1.</div></div>
-    <div class="col-md-6"><label class="form-label" for="fPic">Penanggung jawab <span class="req">*</span></label><input class="form-control" id="fPic" required maxlength="80" value="{{ $v('pic') }}"><div class="invalid-feedback">Penanggung jawab wajib diisi.</div></div>
-    <div class="col-md-4"><label class="form-label" for="fKondisi">Kondisi</label><select class="form-select" id="fKondisi">@foreach(['Baik', 'Rusak', 'Pemeliharaan'] as $k)<option @selected($v('kondisi', 'Baik') === $k)>{{ $k }}</option>@endforeach</select></div>
-    <div class="col-md-4"><label class="form-label" for="fStatus">Status</label><select class="form-select" id="fStatus">@foreach(['Aktif', 'Tidak Aktif'] as $s)<option @selected($v('status', 'Aktif') === $s)>{{ $s }}</option>@endforeach</select></div>
-    <div class="col-md-4"><label class="form-label" for="fMaks">Waktu maksimal peminjaman</label><select class="form-select" id="fMaks">@foreach(['1 Hari', '2 Hari', '3 Hari', '1 Minggu'] as $m)<option @selected($v('maks', '1 Hari') === $m)>{{ $m }}</option>@endforeach</select></div>
-    <div class="col-12"><label class="form-label" for="fJadwal">Jadwal tersedia</label><input class="form-control" id="fJadwal" maxlength="60" placeholder="Contoh: Senin - Jumat" value="{{ $v('jadwal') }}"></div>
-    <div class="col-12"><label class="form-label" for="fDesk">Deskripsi</label><textarea class="form-control" id="fDesk" rows="3" maxlength="500">{{ $v('deskripsi') }}</textarea></div>
-    <div class="col-12">
-      <label class="form-label" for="fFoto">Foto fasilitas</label>
-      <div class="d-flex align-items-center gap-3">
-        <img id="fotoPreview" src="{{ $edit ? asset('img/' . $f['img']) : asset('img/gedung.svg') }}" alt="Pratinjau foto" style="width:120px;height:78px;object-fit:cover;border-radius:10px;border:1px solid var(--line)">
-        <div class="flex-grow-1"><input type="file" class="form-control" id="fFoto" accept="image/*" data-preview="#fotoPreview"><div class="form-text">JPG/PNG, maksimal 2 MB.</div></div>
-      </div>
-    </div>
-  </div>
-  <div class="d-flex justify-content-end gap-2 mt-4">
-    <a class="btn btn-light" href="{{ route('admin.facilities') }}">Batal</a>
-    <button class="btn btn-primary" type="submit">{{ $edit ? 'Simpan Perubahan' : 'Simpan Fasilitas' }}</button>
-  </div>
+
 </form>
+
+{{-- JavaScript --}}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+
+    const type = document.getElementById('type');
+
+    const parentField = document.getElementById('parentField');
+    const capacityField = document.getElementById('capacityField');
+    const stockField = document.getElementById('stockField');
+    const damagedField = document.getElementById('damagedField');
+    const categoryField = document.getElementById('categoryField');
+
+    const parentInput = document.getElementById('parent_id');
+    const capacityInput = document.getElementById('capacity');
+
+    function updateFields() {
+        const value = type.value;
+
+        const isRoom = value === 'ruangan';
+        const isItem = value === 'barang';
+        const isBuilding = value === 'gedung';
+
+        parentField.classList.toggle('d-none', !isRoom);
+        capacityField.classList.toggle('d-none', !isRoom);
+
+        stockField.classList.toggle('d-none', !isItem);
+        damagedField.classList.toggle('d-none', !isItem);
+
+        categoryField.classList.toggle('d-none', isBuilding);
+
+        parentInput.required = isRoom;
+        capacityInput.required = false;
+    }
+
+    type.addEventListener('change', updateFields);
+
+    updateFields();
+});
+</script>
+
 @endsection

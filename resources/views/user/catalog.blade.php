@@ -1,36 +1,70 @@
 @extends('layouts.app')
+
 @section('title', 'Katalog Fasilitas')
 @section('heading', 'Katalog Fasilitas')
-@section('subheading', 'Cari fasilitas yang kamu butuhkan.')
+@section('subheading', 'Cari fasilitas kampus yang kamu butuhkan.')
 
 @section('content')
-@php $items = collect(config('faslink.facilities'))->where('status', 'Aktif'); @endphp
-<div data-filter-scope>
-  <div class="card-soft mb-3 p-3">
-    <div class="search-box mb-3"><i class="bi bi-search"></i><input class="form-control" data-filter-search placeholder="Cari fasilitas..." aria-label="Cari fasilitas"></div>
-    <div class="filter-pills">
-      <button type="button" class="active" data-filter-pill="all">Semua</button>
-      <button type="button" data-filter-pill="gedung">Gedung</button>
-      <button type="button" data-filter-pill="ruangan">Ruangan</button>
-      <button type="button" data-filter-pill="barang">Barang</button>
-    </div>
-  </div>
-
-  <div class="row g-3">
-    @foreach($items as $f)
-      <div class="col-sm-6 col-xl-4" data-filter-item data-group="{{ $f['jenis'] }}" data-text="{{ $f['nama'] }} {{ $f['lokasi'] }} {{ $f['kategori'] }}">
-        <div class="facility-card">
-          <img src="{{ asset('img/' . $f['img']) }}" alt="{{ $f['nama'] }}">
-          <div class="body">
-            <div class="name"><span>{{ $f['nama'] }}</span>@if(! ($f['kondisi'] === 'Baik'))<span class="status warn">Tidak Tersedia</span>@endif</div>
-            <div class="meta">@include('partials.facility-meta', ['f' => $f])</div>
-            <div class="spacer"></div>
-            <a class="btn-detail" href="{{ route('user.facility.detail', $f['slug']) }}">Lihat Detail <i class="bi bi-arrow-right"></i></a>
-          </div>
+<div class="card-soft mb-3 p-3">
+    <form method="GET" action="{{ route('user.catalog') }}" class="row g-2 align-items-end">
+        <div class="col-md-6">
+            <label class="form-label" for="search">Cari fasilitas</label>
+            <input class="form-control" id="search" name="search" value="{{ request('search', request('q')) }}" placeholder="Nama fasilitas...">
         </div>
-      </div>
-    @endforeach
-  </div>
-  <div class="empty-state" data-filter-empty style="display:none"><i class="bi bi-search fs-3 d-block mb-2"></i>Fasilitas tidak ditemukan. Coba kata kunci atau filter lain.</div>
+        <div class="col-md-4">
+            <label class="form-label" for="type">Jenis fasilitas</label>
+            <select class="form-select" id="type" name="type">
+                <option value="">Semua jenis</option>
+                <option value="gedung" @selected(request('type') === 'gedung')>Gedung</option>
+                <option value="ruangan" @selected(request('type') === 'ruangan')>Ruangan</option>
+                <option value="barang" @selected(request('type') === 'barang')>Barang</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-grid">
+            <button class="btn btn-primary" type="submit">Cari</button>
+        </div>
+    </form>
 </div>
+
+<div class="row g-3">
+    @forelse($facilities as $facility)
+        <div class="col-sm-6 col-xl-4">
+            <div class="facility-card h-100">
+                <div class="body">
+                    <div class="name">
+                        <span>{{ $facility->name }}</span>
+                        <span class="status {{ $facility->condition === 'baik' ? 'approved' : 'warn' }}">
+                            {{ ucfirst($facility->condition) }}
+                        </span>
+                    </div>
+                    <div class="meta">
+                        <div class="mb-1">{{ ucfirst($facility->type) }}</div>
+                        @if($facility->location)
+                            <div class="mb-1"><i class="bi bi-geo-alt"></i> {{ $facility->location }}</div>
+                        @endif
+                        @if($facility->type === 'ruangan' && $facility->capacity)
+                            <div class="mb-1"><i class="bi bi-people"></i> Kapasitas {{ $facility->capacity }} orang</div>
+                        @endif
+                        @if($facility->type === 'barang')
+                            <div class="mb-1"><i class="bi bi-box-seam"></i> Stok tersedia {{ $facility->available_stock }} unit</div>
+                        @endif
+                        @if($facility->category)
+                            <div><i class="bi bi-tag"></i> {{ $facility->category->name }}</div>
+                        @endif
+                    </div>
+                    <div class="spacer"></div>
+                    <a class="btn-detail" href="{{ route('user.facility.detail', $facility) }}">
+                        Lihat Detail <i class="bi bi-arrow-right"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    @empty
+        <div class="col-12">
+            <div class="empty-state">Belum ada fasilitas yang tersedia atau fasilitas tidak ditemukan.</div>
+        </div>
+    @endforelse
+</div>
+
+<div class="mt-4">{{ $facilities->links() }}</div>
 @endsection

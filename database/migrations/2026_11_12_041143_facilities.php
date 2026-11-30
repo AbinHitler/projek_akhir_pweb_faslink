@@ -1,4 +1,3 @@
-
 <?php
 
 use Illuminate\Database\Migrations\Migration;
@@ -9,44 +8,45 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('facilities', function (Blueprint $table) {
-            $table->id();
-            $table->enum('type', ['gedung', 'ruangan', 'barang']);
-            $table->string('name');
+        if (!Schema::hasTable('facilities')) {
+            Schema::create('facilities', function (Blueprint $table) {
+                $table->id();
+                $table->enum('type', ['gedung', 'ruangan', 'barang']);
+                $table->string('name');
 
-            $table->foreignId('parent_id')
-                ->nullable()
-                ->constrained('facilities')
-                ->nullOnDelete();
+                $table->foreignId('parent_id')
+                    ->nullable()
+                    ->constrained('facilities')
+                    ->nullOnDelete();
 
-            $table->foreignId('category_id')
-                ->nullable()
-                ->constrained('facility_categories')
-                ->nullOnDelete();
+                $table->foreignId('category_id')
+                    ->nullable()
+                    ->constrained('facility_categories')
+                    ->nullOnDelete();
 
-            $table->string('location')->nullable();
-            $table->unsignedInteger('capacity')->nullable();
-            $table->unsignedInteger('stock_total')->nullable();
-            $table->unsignedInteger('stock_damaged')->default(0);
+                $table->string('location')->nullable();
+                $table->unsignedInteger('capacity')->nullable();
+                $table->unsignedInteger('stock_total')->nullable();
+                $table->unsignedInteger('stock_damaged')->default(0);
 
-            $table->enum('condition', ['baik', 'rusak', 'pemeliharaan'])
-                ->default('baik');
+                $table->enum('condition', ['baik', 'rusak', 'pemeliharaan'])
+                    ->default('baik');
 
-            $table->enum('status', ['aktif', 'tidak_aktif'])
-                ->default('aktif');
+                $table->enum('status', ['aktif', 'tidak_aktif'])
+                    ->default('aktif');
 
-            $table->string('responsible')->nullable();
-            $table->text('description')->nullable();
+                $table->string('responsible')->nullable();
+                $table->text('description')->nullable();
 
-            $table->timestamps();
-            $table->softDeletes();
+                $table->timestamps();
+                $table->softDeletes();
 
-            $table->index(['type', 'status']);
-        });
+                $table->index(['type', 'status']);
+            });
+        }
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('facilities');
     }
 };
