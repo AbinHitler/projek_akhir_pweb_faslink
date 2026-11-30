@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+
 class Loan extends Model
 {
     protected $fillable = [
@@ -37,5 +38,15 @@ class Loan extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function approvalHistories(): HasMany
+    {
+        return $this->hasMany(ApprovalHistory::class);
+    }
+
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(LoanRevision::class);
     }
 }

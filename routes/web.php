@@ -119,8 +119,10 @@ Route::prefix('faslink/admin')->name('admin.')->middleware('admin')->group(funct
     Route::get('/pengajuan', [LoanController::class, 'adminIndex'])->name('loans');
     Route::get('/pengajuan/{loan}/dokumen/{document}', [LoanController::class, 'adminDownloadDocument'])->name('loan.document');
     Route::get('/pengajuan/{loan}', [LoanController::class, 'adminShow'])->name('loan.detail');
-
-    Route::view('/verifikasi', 'admin.verification', ['role' => 'admin'])->name('verification');
+    Route::get('/verifikasi', [LoanController::class, 'verificationIndex'])
+    ->name('verification');
+    Route::post('/pengajuan/{loan}/keputusan', [LoanController::class, 'processDecision'])
+    ->name('loan.decision');
     Route::view('/riwayat-persetujuan', 'admin.approvals', ['role' => 'admin'])->name('approvals');
     Route::view('/serah-terima', 'admin.handover', ['role' => 'admin'])->name('handover');
     Route::view('/kerusakan', 'admin.damage', ['role' => 'admin'])->name('damage');

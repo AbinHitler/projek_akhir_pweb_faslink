@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Facility;
 use App\Models\Loan;
+use App\Models\ApprovalHistory;
+use App\Models\LoanRevision;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -201,7 +203,97 @@ class LoanController extends Controller
         $loans=$query->paginate(10)->withQueryString(); return view('admin.loans',compact('loans')+['role'=>'admin']);
     }
 
-    public function adminShow(Loan $loan): View { $loan->load(['documents','user','facilities']); return view('admin.loan-detail',compact('loan')+['role'=>'admin']); }
+    public function verificationIndex(): View
+    {
+        $loans = Loan::with(['documents', 'user', 'facilities'])
+            ->whereIn('status', ['pending_admin', 'pending'])
+            ->latest()
+            ->paginate(10);
+
+        return view('admin.verification', compact('loans') + [
+            'role' => 'admin'
+        ]);
+    }
+
+
+    public function processDecision(Request $request, Loan $loan): RedirectResponse
+    {
+        $data = $request->validate([
+            'decision' => ['required', 'in:approved,rejected,revision'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        if (
+            in_array($data['decision'], ['rejected', 'revision'])
+            && empty(trim($data['notes'] ?? ''))
+        ) {
+            throw ValidationException::withMessages([
+                'notes' => 'Catatan wajib diisi untuk menolak atau meminta revisi.',
+            ]);
+        }
+
+        DB::transaction(function () use ($loan, $data) {
+            $lockedLoan = Loan::whereKey($loan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            abort_unless(
+                in_array($lockedLoan->status, ['pending_admin', 'pending']),
+                422,
+                'Pengajuan ini sudah diproses.'
+            );
+
+            $decision = $data['decision'];
+            $notes = $data['notes'] ?? null;
+
+            ApprovalHistory::create([
+                'loan_id' => $lockedLoan->id,
+                'admin_id' => Auth::id(),
+                'action' => $decision,
+                'notes' => $notes,
+            ]);
+
+            if ($decision === 'approved') {
+                $lockedLoan->update([
+                    'status' => 'approved',
+                    'rejection_note' => null,
+                ]);
+            } elseif ($decision === 'rejected') {
+                $lockedLoan->update([
+                    'status' => 'rejected',
+                    'rejection_note' => $notes,
+                ]);
+            } else {
+                LoanRevision::create([
+                    'loan_id' => $lockedLoan->id,
+                    'user_id' => $lockedLoan->user_id,
+                    'request_note' => $notes,
+                    'status' => 'pending_admin',
+                ]);
+
+                $lockedLoan->update([
+                    'status' => 'revision_requested',
+                ]);
+            }
+        });
+
+        return redirect()
+            ->route('admin.loan.detail', $loan->id)
+            ->with('success', 'Keputusan verifikasi berhasil disimpan.');
+    }
+
+
+    public function adminShow(Loan $loan): View
+    {
+        $loan->load([
+            'documents',
+            'user',
+            'facilities',
+            'approvalHistories.admin',
+        ]);
+
+        return view('admin.loan-detail', compact('loan') + ['role' => 'admin']);
+    }
 
     public function downloadDocument(Loan $loan, int $document) { $this->authorizeOwner($loan); return $this->sendDocument($loan,$document); }
     public function adminDownloadDocument(Loan $loan, int $document) { return $this->sendDocument($loan,$document); }
