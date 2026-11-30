@@ -66,7 +66,8 @@ return [
     'loans' => [],
 
     'status' => [
-        'pending' => 'Menunggu',
+        'pending_admin' => 'Menunggu Admin',
+        'pending' => 'Menunggu Verifikasi',
         'approved' => 'Disetujui',
         'rejected' => 'Ditolak',
         'in-use' => 'Sedang Dipinjam',

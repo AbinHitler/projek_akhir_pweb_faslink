@@ -21,6 +21,11 @@ class Facility extends Model
         return ['capacity' => 'integer', 'stock_total' => 'integer', 'stock_damaged' => 'integer'];
     }
 
+    public function loans(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Loan::class, 'loan_facilities')->withPivot('quantity')->withTimestamps();
+    }
+
     public function parent(): BelongsTo
     {
         return $this->belongsTo(self::class, 'parent_id');

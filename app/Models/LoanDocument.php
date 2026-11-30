@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LoanDocument extends Model
 {
-    protected $fillable = ['loan_id', 'original_name', 'file_path', 'mime_type', 'file_size'];
+    protected $fillable = ['loan_id', 'original_name', 'file_path', 'mime_type', 'file_size', 'document_type'];
 
     public function loan(): BelongsTo
     {

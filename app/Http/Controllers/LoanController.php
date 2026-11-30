@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Facility;
 use App\Models\Loan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -10,331 +11,199 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\View\View;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class LoanController extends Controller
 {
-    private const BLOCKING_STATUSES = ['pending', 'approved'];
+    private const BLOCKING_STATUSES = ['pending_admin', 'pending', 'approved'];
 
     public function create(): View
     {
-        return view('user.loan-create');
+        abort_unless(Auth::check() && Auth::user()->role === 'mahasiswa', 403);
+        $facilities = Facility::where('status', 'aktif')->where('condition', 'baik')->orderBy('name')->get();
+        return view('user.loan-create', compact('facilities'));
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $this->validateLoan($request);
+        abort_unless(Auth::check() && Auth::user()->role === 'mahasiswa', 403);
+        $data = $this->validateLoan($request);
+        $facilities = Facility::whereIn('id', array_keys($data['facilities']))->get()->keyBy('id');
+        abort_if($facilities->count() !== count($data['facilities']), 422, 'Ada fasilitas yang tidak valid.');
 
-        $this->ensureScheduleAvailable(
-            $validated['facility_name'],
-            $validated['start_at'],
-            $validated['end_at']
-        );
+        foreach ($facilities as $facility) {
+            $qty = (int) $data['facilities'][$facility->id];
+            if ($facility->type === 'ruangan' && $qty !== 1) throw ValidationException::withMessages(["facilities.{$facility->id}" => 'Jumlah fasilitas ruangan harus 1.']);
+            if ($qty < 1) throw ValidationException::withMessages(["facilities.{$facility->id}" => 'Jumlah harus lebih dari nol.']);
+            if ($facility->type === 'ruangan' && $facility->capacity && $data['participant_count'] > $facility->capacity) {
+                throw ValidationException::withMessages(['participant_count' => "Jumlah peserta melebihi kapasitas {$facility->name} ({$facility->capacity} orang)."]);
+            }
+            if ($facility->type === 'barang') $this->ensureStockAvailable($facility, $qty, $data['start_at'], $data['end_at']);
+            else $this->ensureScheduleAvailable($facility, $data['start_at'], $data['end_at']);
+        }
 
-        $loan = DB::transaction(function () use ($request, $validated) {
+        $loan = DB::transaction(function () use ($request, $data, $facilities) {
             $loan = Loan::create([
                 'code' => 'PJ-' . now()->format('ymd') . '-' . Str::upper(Str::random(5)),
-                'user_id' => Auth::id(),
-                'activity_name' => $validated['activity_name'],
-                'organization' => $validated['organization'] ?? null,
-                'description' => $validated['description'],
-                'responsible_name' => $validated['responsible_name'],
-                'responsible_contact' => $validated['responsible_contact'],
-                'participant_count' => $validated['participant_count'],
-                'start_at' => $validated['start_at'],
-                'end_at' => $validated['end_at'],
-                'facility_name' => $validated['facility_name'],
-                'quantity' => $validated['quantity'],
-                'additional_notes' => $validated['additional_notes'] ?? null,
-                'status' => 'pending',
+                'user_id' => Auth::id(), 'activity_name' => $data['activity_name'],
+                'organization' => $data['organization'] ?? null, 'description' => $data['description'],
+                'responsible_name' => $data['responsible_name'], 'responsible_contact' => $data['responsible_contact'],
+                'participant_count' => $data['participant_count'], 'start_at' => $data['start_at'], 'end_at' => $data['end_at'],
+                'facility_name' => $facilities->pluck('name')->implode(', '),
+                'quantity' => collect($data['facilities'])->sum(), 'additional_notes' => $data['additional_notes'] ?? null,
+                'status' => 'pending_admin',
             ]);
-
-            $this->storeDocument($request, $loan);
-
+            foreach ($facilities as $facility) $loan->facilities()->attach($facility->id, ['quantity' => (int) $data['facilities'][$facility->id]]);
+            $this->saveUpload($request->file('ktm'), $loan, 'ktm');
+            if ($request->hasFile('document')) $this->saveUpload($request->file('document'), $loan, 'pendukung');
             return $loan;
         });
 
-        return redirect()->route('user.loans')
-            ->with('success', 'Pengajuan berhasil dikirim dengan kode ' . $loan->code . '.');
+        return redirect()->route('user.loans')->with('success', 'Pengajuan berhasil dikirim dengan status Menunggu Admin. Kode: ' . $loan->code);
+    }
+
+    private function validateLoan(Request $request): array
+    {
+        return $request->validate([
+            'activity_name' => ['required','string','max:150'],
+            'organization' => ['nullable','string','max:150','regex:/^[\pL\pM\s.&()\-\']+$/u'],
+            'description' => ['required','string','max:5000'],
+            'responsible_name' => ['required','string','max:150','regex:/^[\pL\pM\s.\'-]+$/u'],
+            'responsible_contact' => ['required','regex:/^[0-9+()\-\s]{8,20}$/'],
+            'participant_count' => ['required','integer','min:1','max:100000'],
+            'start_at' => ['required','date','after_or_equal:now'],
+            'end_at' => ['required','date','after:start_at'],
+            'facilities' => ['required','array','min:1'],
+            'facilities.*' => ['required','integer','min:1','max:10000'],
+            'ktm' => ['required','file','mimes:jpg,jpeg,png,pdf','max:5120'],
+            'document' => ['nullable','file','mimes:pdf,doc,docx','max:5120'],
+            'additional_notes' => ['nullable','string','max:2000'],
+        ], [
+            'organization.regex' => 'Nama organisasi tidak boleh mengandung angka atau simbol yang tidak sesuai.',
+            'responsible_name.regex' => 'Nama penanggung jawab hanya boleh berisi huruf dan tanda baca nama.',
+            'responsible_contact.regex' => 'Nomor kontak hanya boleh berisi angka dan karakter nomor telepon.',
+            'end_at.after' => 'Waktu selesai harus lebih besar daripada waktu mulai.',
+            'ktm.required' => 'Kartu Tanda Mahasiswa wajib diunggah.',
+            'ktm.mimes' => 'KTM harus berupa JPG, JPEG, PNG, atau PDF.',
+            'ktm.max' => 'Ukuran KTM maksimal 5 MB.',
+        ]);
+    }
+
+    private function ensureScheduleAvailable(Facility $facility, string $start, string $end, ?int $excludeLoanId = null): void
+    {
+        $busy = DB::table('loan_facilities')->join('loans','loans.id','=','loan_facilities.loan_id')
+            ->where('loan_facilities.facility_id',$facility->id)->whereIn('loans.status',self::BLOCKING_STATUSES)
+            ->where('loans.start_at','<',$end)->where('loans.end_at','>',$start)->when($excludeLoanId,fn($q)=>$q->where('loans.id','!=',$excludeLoanId))->exists();
+        if ($busy) throw ValidationException::withMessages(['start_at' => "{$facility->name} sudah terisi atau menunggu verifikasi pada rentang waktu tersebut."]);
+    }
+
+    private function ensureStockAvailable(Facility $facility, int $requested, string $start, string $end, ?int $excludeLoanId = null): void
+    {
+        $reserved = DB::table('loan_facilities')->join('loans','loans.id','=','loan_facilities.loan_id')
+            ->where('loan_facilities.facility_id',$facility->id)->whereIn('loans.status',self::BLOCKING_STATUSES)
+            ->where('loans.start_at','<',$end)->where('loans.end_at','>',$start)->when($excludeLoanId,fn($q)=>$q->where('loans.id','!=',$excludeLoanId))->sum('loan_facilities.quantity');
+        $available = max(0, (int)$facility->stock_total - (int)$facility->stock_damaged - (int)$reserved);
+        if ($requested > $available) throw ValidationException::withMessages(["facilities.{$facility->id}" => "Stok {$facility->name} tersedia {$available} unit."]);
+    }
+
+    private function saveUpload($file, Loan $loan, string $type): void
+    {
+        $path = $file->store('loan-documents', 'local');
+        $loan->documents()->create(['document_type'=>$type,'original_name'=>$file->getClientOriginalName(),'file_path'=>$path,'mime_type'=>$file->getMimeType(),'file_size'=>$file->getSize()]);
     }
 
     public function index(): View
     {
-        $query = Loan::with('documents')->latest();
-
-        if (Auth::check()) {
-            $query->where('user_id', Auth::id());
-        }
-
-        $loans = $query->paginate(10)->withQueryString();
-
+        $loans = Loan::with(['documents','facilities'])->where('user_id',Auth::id())->latest()->paginate(10)->withQueryString();
         return view('user.loans', compact('loans'));
     }
 
     public function show(Loan $loan): View
     {
-        $this->ensureOwnerOrDemo($loan);
-        $loan->load('documents');
-
+        $this->authorizeOwner($loan); $loan->load(['documents','facilities']);
         return view('user.loan-detail', compact('loan'));
     }
 
     public function edit(Loan $loan): View
     {
-        $this->ensureOwnerOrDemo($loan);
-        $this->ensurePending($loan);
-        $loan->load('documents');
-
-        return view('user.loan-edit', compact('loan'));
+        $this->authorizeOwner($loan);
+        return view('user.loan-edit', ['loan'=>$loan->load(['documents','facilities']), 'facilities'=>Facility::where('status','aktif')->where('condition','baik')->orderBy('name')->get()]);
     }
 
     public function update(Request $request, Loan $loan): RedirectResponse
     {
-        $this->ensureOwnerOrDemo($loan);
-        $this->ensurePending($loan);
-
-        $validated = $this->validateLoan($request);
-
-        $this->ensureScheduleAvailable(
-            $validated['facility_name'],
-            $validated['start_at'],
-            $validated['end_at'],
-            (int) $loan->id
-        );
-
-        DB::transaction(function () use ($request, $validated, $loan) {
-            $loan->update([
-                'activity_name' => $validated['activity_name'],
-                'organization' => $validated['organization'] ?? null,
-                'description' => $validated['description'],
-                'responsible_name' => $validated['responsible_name'],
-                'responsible_contact' => $validated['responsible_contact'],
-                'participant_count' => $validated['participant_count'],
-                'start_at' => $validated['start_at'],
-                'end_at' => $validated['end_at'],
-                'facility_name' => $validated['facility_name'],
-                'quantity' => $validated['quantity'],
-                'additional_notes' => $validated['additional_notes'] ?? null,
-            ]);
-
-            $this->storeDocument($request, $loan, true);
+        $this->authorizeOwner($loan);
+        $data = $request->validate([
+            'activity_name'=>['required','string','max:150'],
+            'organization'=>['nullable','string','max:150','regex:/^[\pL\pM\s.&()\-\']+$/u'],
+            'description'=>['required','string','max:5000'],
+            'responsible_name'=>['required','string','max:150','regex:/^[\pL\pM\s.\'-]+$/u'],
+            'responsible_contact'=>['required','regex:/^[0-9+()\-\s]{8,20}$/'],
+            'participant_count'=>['required','integer','min:1','max:100000'],
+            'start_at'=>['required','date','after_or_equal:now'],
+            'end_at'=>['required','date','after:start_at'],
+            'facilities'=>['required','array','min:1'], 'facilities.*'=>['required','integer','min:1','max:10000'],
+            'ktm'=>['nullable','file','mimes:jpg,jpeg,png,pdf','max:5120'],
+            'document'=>['nullable','file','mimes:pdf,doc,docx','max:5120'],
+            'additional_notes'=>['nullable','string','max:2000'],
+        ]);
+        $selected = Facility::whereIn('id',array_keys($data['facilities']))->get()->keyBy('id');
+        abort_if($selected->count() !== count($data['facilities']),422,'Ada fasilitas yang tidak valid.');
+        foreach ($selected as $facility) {
+            $qty=(int)$data['facilities'][$facility->id];
+            if ($qty < 1) throw ValidationException::withMessages(["facilities.{$facility->id}"=>'Jumlah harus lebih dari nol.']);
+            if ($facility->type === 'ruangan' && $facility->capacity && $data['participant_count'] > $facility->capacity) throw ValidationException::withMessages(['participant_count'=>"Jumlah peserta melebihi kapasitas {$facility->name} ({$facility->capacity} orang)."]);
+            if ($facility->type === 'barang') $this->ensureStockAvailable($facility,$qty,$data['start_at'],$data['end_at'],$loan->id);
+            else $this->ensureScheduleAvailable($facility,$data['start_at'],$data['end_at'],$loan->id);
+        }
+        DB::transaction(function () use ($request,$data,$loan,$selected) {
+            $loan->update(['activity_name'=>$data['activity_name'],'organization'=>$data['organization']??null,'description'=>$data['description'],'responsible_name'=>$data['responsible_name'],'responsible_contact'=>$data['responsible_contact'],'participant_count'=>$data['participant_count'],'start_at'=>$data['start_at'],'end_at'=>$data['end_at'],'facility_name'=>$selected->pluck('name')->implode(', '),'quantity'=>collect($data['facilities'])->sum(),'additional_notes'=>$data['additional_notes']??null]);
+            $sync=[]; foreach($selected as $facility) $sync[$facility->id]=['quantity'=>(int)$data['facilities'][$facility->id]];
+            $loan->facilities()->sync($sync);
+            if($request->hasFile('ktm')) { $loan->documents()->where('document_type','ktm')->delete(); $this->saveUpload($request->file('ktm'),$loan,'ktm'); }
+            if($request->hasFile('document')) { $loan->documents()->where('document_type','pendukung')->delete(); $this->saveUpload($request->file('document'),$loan,'pendukung'); }
         });
-
-        return redirect()->route('user.loans')
-            ->with('success', 'Pengajuan berhasil diperbarui.');
+        return redirect()->route('user.loan.detail',$loan)->with('success','Pengajuan berhasil diperbarui.');
     }
 
     public function destroy(Loan $loan): RedirectResponse
     {
-        $this->ensureOwnerOrDemo($loan);
-        $this->ensurePending($loan);
-
-        $loan->update([
-            'status' => 'cancelled',
-            'cancelled_at' => now(),
-        ]);
-
-        return redirect()->route('user.loans')
-            ->with('success', 'Pengajuan berhasil dibatalkan. Jadwal kembali tersedia.');
+        $this->authorizeOwner($loan);
+        $loan->delete();
+        return redirect()->route('user.loans')->with('success','Pengajuan dibatalkan.');
     }
 
-    public function calendar(): View
-    {
-        return view('user.calendar');
-    }
+    private function authorizeOwner(Loan $loan): void { abort_unless(Auth::check() && (int)$loan->user_id === (int)Auth::id() && Auth::user()->role === 'mahasiswa',403); }
+
+    public function calendar(): View { return view('user.calendar', ['facilities'=>Facility::where('status','aktif')->orderBy('name')->get()]); }
 
     public function calendarEvents(Request $request): JsonResponse
     {
-        $query = Loan::query()
-            ->whereIn('status', self::BLOCKING_STATUSES)
-            ->when(
-                $request->filled('facility_name'),
-                function ($query) use ($request) {
-                    $query->where(
-                        'facility_name',
-                        $request->string('facility_name')->toString()
-                    );
-                }
-            );
-
-        $events = $query->get()->map(function ($loan) {
+        $facilityId = $request->integer('facility_id');
+        if (!$facilityId) return response()->json([]);
+        $loans = Loan::whereIn('status',self::BLOCKING_STATUSES)->whereHas('facilities',fn($q)=>$q->where('facilities.id',$facilityId))->get();
+        $events = $loans->map(function($loan) {
             $approved = $loan->status === 'approved';
-
-            return [
-                'id' => $loan->id,
-                'title' => $approved ? 'Terisi' : 'Menunggu',
-                'start' => $loan->start_at->toIso8601String(),
-                'end' => $loan->end_at->toIso8601String(),
-                'backgroundColor' => $approved ? '#dc3545' : '#eab308',
-                'borderColor' => $approved ? '#dc3545' : '#eab308',
-                'textColor' => $approved ? '#ffffff' : '#212529',
-                'display' => 'block',
-            ];
+            return ['id'=>$loan->id,'title'=>($approved?'Terisi':'Menunggu verifikasi').' · '.$loan->start_at->format('H:i').'–'.$loan->end_at->format('H:i'),
+                'start'=>$loan->start_at->toIso8601String(),'end'=>$loan->end_at->toIso8601String(),
+                'backgroundColor'=>$approved?'#dc3545':'#eab308','borderColor'=>$approved?'#dc3545':'#eab308','textColor'=>$approved?'#fff':'#212529','display'=>'block'];
         });
-
         return response()->json($events);
     }
 
     public function adminIndex(Request $request): View
     {
-        $query = Loan::query()
-            ->with(['documents', 'user'])
-            ->latest();
-
-        if ($request->filled('keyword')) {
-            $keyword = $request->string('keyword')->toString();
-
-            $query->where(function ($query) use ($keyword) {
-                $query->where('code', 'like', "%{$keyword}%")
-                    ->orWhere('responsible_name', 'like', "%{$keyword}%")
-                    ->orWhere('activity_name', 'like', "%{$keyword}%")
-                    ->orWhereHas('user', function ($userQuery) use ($keyword) {
-                        $userQuery->where('name', 'like', "%{$keyword}%");
-                    });
-            });
-        }
-
-        if ($request->filled('status')) {
-            $query->where(
-                'status',
-                $request->string('status')->toString()
-            );
-        }
-
-        if ($request->filled('date')) {
-            $query->whereDate(
-                'start_at',
-                $request->string('date')->toString()
-            );
-        }
-
-        $loans = $query->paginate(10)->withQueryString();
-
-        return view('admin.loans', compact('loans') + ['role' => 'admin']);
+        $query=Loan::with(['documents','user','facilities'])->latest();
+        if($request->filled('keyword')) { $k=$request->string('keyword')->toString(); $query->where(fn($q)=>$q->where('code','like',"%$k%")->orWhere('responsible_name','like',"%$k%")->orWhere('activity_name','like',"%$k%")); }
+        if($request->filled('status')) $query->where('status',$request->string('status')->toString());
+        if($request->filled('date')) $query->whereDate('start_at',$request->string('date')->toString());
+        $loans=$query->paginate(10)->withQueryString(); return view('admin.loans',compact('loans')+['role'=>'admin']);
     }
 
-    public function adminShow(Loan $loan): View
-    {
-        $loan->load(['documents', 'user']);
+    public function adminShow(Loan $loan): View { $loan->load(['documents','user','facilities']); return view('admin.loan-detail',compact('loan')+['role'=>'admin']); }
 
-        return view('admin.loan-detail', compact('loan') + ['role' => 'admin']);
-    }
-
-   public function downloadDocument(Loan $loan, int $document)
-{
-    $this->ensureOwnerOrDemo($loan);
-
-    $documentData = $loan->documents()->findOrFail($document);
-    $filePath = Storage::disk('local')->path($documentData->file_path);
-
-    abort_unless(file_exists($filePath), 404, 'File dokumen tidak ditemukan.');
-
-    return response()->download($filePath, $documentData->original_name);
-}
-
-public function adminDownloadDocument(Loan $loan, int $document)
-{
-    $documentData = $loan->documents()->findOrFail($document);
-    $filePath = Storage::disk('local')->path($documentData->file_path);
-
-    abort_unless(file_exists($filePath), 404, 'File dokumen tidak ditemukan.');
-
-    return response()->download($filePath, $documentData->original_name);
-}
-
-    private function validateLoan(Request $request): array
-    {
-        return $request->validate([
-            'activity_name' => ['required', 'string', 'max:150'],
-            'organization' => ['nullable', 'string', 'max:150'],
-            'description' => ['required', 'string', 'max:5000'],
-            'responsible_name' => ['required', 'string', 'max:150'],
-            'responsible_contact' => ['required', 'string', 'max:30'],
-            'participant_count' => ['required', 'integer', 'min:1', 'max:100000'],
-            'start_at' => ['required', 'date', 'after_or_equal:now'],
-            'end_at' => ['required', 'date', 'after:start_at'],
-            'facility_name' => ['required', 'string', 'max:150'],
-            'quantity' => ['required', 'integer', 'min:1', 'max:10000'],
-            'document' => ['nullable', 'file', 'mimes:pdf,doc,docx', 'max:5120'],
-            'additional_notes' => ['nullable', 'string', 'max:2000'],
-        ], [
-            'start_at.after_or_equal' => 'Tanggal dan jam mulai tidak boleh sebelum waktu sekarang.',
-            'end_at.after' => 'Tanggal dan jam selesai harus setelah waktu mulai.',
-            'document.max' => 'Ukuran dokumen maksimal 5 MB.',
-            'document.mimes' => 'Dokumen harus berformat PDF, DOC, atau DOCX.',
-        ]);
-    }
-
-    private function ensureScheduleAvailable(
-        string $facilityName,
-        string $startAt,
-        string $endAt,
-        ?int $ignoreLoanId = null
-    ): void {
-        $conflict = Loan::query()
-            ->where('facility_name', $facilityName)
-            ->whereIn('status', self::BLOCKING_STATUSES)
-            ->where('start_at', '<', $endAt)
-            ->where('end_at', '>', $startAt)
-            ->when(
-                $ignoreLoanId !== null,
-                function ($query) use ($ignoreLoanId) {
-                    $query->where('id', '!=', $ignoreLoanId);
-                }
-            )
-            ->exists();
-
-        if ($conflict) {
-            throw ValidationException::withMessages([
-                'start_at' => 'Jadwal fasilitas tersebut sudah terisi atau sedang menunggu persetujuan. Silakan pilih jam lain.',
-            ]);
-        }
-    }
-
-    private function ensurePending(Loan $loan): void
-    {
-        abort_unless(
-            $loan->status === 'pending',
-            403,
-            'Pengajuan hanya bisa diedit atau dibatalkan ketika status masih Menunggu.'
-        );
-    }
-
-    private function ensureOwnerOrDemo(Loan $loan): void
-    {
-        if (
-            Auth::check()
-            && (string) $loan->user_id !== (string) Auth::id()
-        ) {
-            abort(403, 'Kamu tidak memiliki akses ke pengajuan ini.');
-        }
-    }
-
-    private function storeDocument(
-        Request $request,
-        Loan $loan,
-        bool $replace = false
-    ): void {
-        if (!$request->hasFile('document')) {
-            return;
-        }
-
-        if ($replace) {
-            foreach ($loan->documents as $oldDocument) {
-                Storage::disk('local')->delete($oldDocument->file_path);
-                $oldDocument->delete();
-            }
-        }
-
-        $file = $request->file('document');
-        $path = $file->store('loan-documents', 'local');
-
-        $loan->documents()->create([
-            'original_name' => $file->getClientOriginalName(),
-            'file_path' => $path,
-            'mime_type' => $file->getMimeType(),
-            'file_size' => $file->getSize(),
-        ]);
-    }
+    public function downloadDocument(Loan $loan, int $document) { $this->authorizeOwner($loan); return $this->sendDocument($loan,$document); }
+    public function adminDownloadDocument(Loan $loan, int $document) { return $this->sendDocument($loan,$document); }
+    private function sendDocument(Loan $loan,int $document) { $d=$loan->documents()->findOrFail($document); $path=Storage::disk('local')->path($d->file_path); abort_unless(file_exists($path),404); return response()->download($path,$d->original_name); }
 }

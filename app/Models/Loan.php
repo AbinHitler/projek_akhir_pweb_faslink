@@ -24,6 +24,11 @@ class Loan extends Model
         ];
     }
 
+    public function facilities(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Facility::class, 'loan_facilities')->withPivot('quantity')->withTimestamps();
+    }
+
     public function documents(): HasMany
     {
         return $this->hasMany(LoanDocument::class);
