@@ -1,132 +1,126 @@
+
 <?php
 
 use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Admin\DamageReportController;
+use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\FacilityController;
+use App\Http\Controllers\Admin\HandoverController;
+use App\Http\Controllers\Admin\LoanController as AdminLoanController;
+use App\Http\Controllers\Admin\VerificationController;
 use App\Http\Controllers\FacilityCatalogController;
 use App\Http\Controllers\LoanController;
-use App\Models\Facility;
-use App\Models\Loan;
-use Illuminate\Support\Facades\Auth;
+use App\Http\Controllers\UserDashboardController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    Auth::logout();
-    request()->session()->invalidate();
-    request()->session()->regenerateToken();
+// Halaman utama langsung membuka dashboard mahasiswa (tanpa login)
+Route::get('/', fn () => redirect()->route('user.dashboard'));
 
-    return redirect()->route('login');
-});
-
+// Login khusus admin
 Route::get('/login', [AuthController::class, 'create'])->name('login');
 Route::post('/login', [AuthController::class, 'store'])->name('login.store');
-Route::get('/daftar', [AuthController::class, 'showRegister'])->name('register');
-Route::post('/daftar', [AuthController::class, 'register'])->name('register.store');
 Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
 
-Route::prefix('faslink')->name('user.')->middleware(['auth'])->group(function () {
-    Route::get('/', function () {
-        if (!Auth::check()) {
-            return redirect()->route('login');
-        }
+// Halaman Mahasiswa
+Route::prefix('faslink')->name('user.')->group(function () {
 
-        $user = Auth::user();
+    Route::get('/', [UserDashboardController::class, 'index'])->name('dashboard');
 
-        $totalBuildings = Facility::where('type', 'gedung')->count();
-        $totalRooms = Facility::where('type', 'ruangan')->count();
-        $totalItems = Facility::where('type', 'barang')->count();
+    // Katalog fasilitas
+    Route::get('/katalog', [FacilityCatalogController::class, 'index'])
+        ->name('catalog');
 
-        $recentLoans = Loan::where('user_id', $user->id)
-            ->latest()
-            ->take(3)
-            ->get();
+    // Detail fasilitas
+    Route::get('/fasilitas/detail/{facility}', [FacilityCatalogController::class, 'show'])
+        ->name('facility.detail');
 
-        $label = config('faslink.status', []);
+    // Kalender ketersediaan (data untuk form pengajuan)
+    Route::get('/kalender/data', [LoanController::class, 'calendarEvents'])
+        ->name('calendar.events');
 
-        return view('user.dashboard', compact(
-            'user',
-            'totalBuildings',
-            'totalRooms',
-            'totalItems',
-            'recentLoans',
-            'label'
-        ));
-    })->name('dashboard');
+    // Pengajuan peminjaman
+    Route::get('/pengajuan/buat', [LoanController::class, 'create'])
+        ->name('loan.create');
 
-    Route::get('/katalog', [FacilityCatalogController::class, 'index'])->name('catalog');
-    Route::get('/fasilitas/detail/{facility}', [FacilityCatalogController::class, 'show'])->name('facility.detail');
+    Route::post('/pengajuan', [LoanController::class, 'store'])
+        ->name('loan.store');
 
-    Route::get('/kalender', [LoanController::class, 'calendar'])->name('calendar');
-    Route::get('/kalender/data', [LoanController::class, 'calendarEvents'])->name('calendar.events');
+    Route::get('/pengajuan-saya', [LoanController::class, 'index'])
+        ->name('loans');
 
-    Route::get('/pengajuan/buat', [LoanController::class, 'create'])->name('loan.create');
-    Route::post('/pengajuan', [LoanController::class, 'store'])->name('loan.store');
-    Route::get('/pengajuan-saya', [LoanController::class, 'index'])->name('loans');
-    Route::get('/pengajuan/{loan}/dokumen/{document}', [LoanController::class, 'downloadDocument'])->name('loan.document');
-    Route::get('/pengajuan/{loan}/edit', [LoanController::class, 'edit'])->name('loan.edit');
-    Route::put('/pengajuan/{loan}', [LoanController::class, 'update'])->name('loan.update');
-    Route::delete('/pengajuan/{loan}', [LoanController::class, 'destroy'])->name('loan.destroy');
-    Route::get('/pengajuan/{loan}', [LoanController::class, 'show'])->name('loan.detail');
+    Route::get('/pengajuan/{loan}/dokumen/{document}', [LoanController::class, 'downloadDocument'])
+        ->name('loan.document');
 
-    Route::view('/riwayat', 'user.history')->name('history');
-    Route::view('/profil', 'user.profile')->name('profile');
+    Route::get('/pengajuan/{loan}/edit', [LoanController::class, 'edit'])
+        ->name('loan.edit');
+
+    Route::put('/pengajuan/{loan}', [LoanController::class, 'update'])
+        ->name('loan.update');
+
+    Route::delete('/pengajuan/{loan}', [LoanController::class, 'destroy'])
+        ->name('loan.destroy');
+
+    Route::get('/pengajuan/{loan}', [LoanController::class, 'show'])
+        ->name('loan.detail');
 });
 
+// Halaman Admin (wajib login admin)
 Route::prefix('faslink/admin')->name('admin.')->middleware('admin')->group(function () {
-    Route::get('/', function () {
-        $totalLoans = Loan::count();
-        $approvedLoans = Loan::where('status', 'approved')->count();
-        $pendingLoans = Loan::whereIn('status', ['pending_admin', 'pending'])->count();
 
-        $recentLoans = Loan::latest()->take(4)->get();
+    // Dashboard Admin
+    Route::get('/', [DashboardController::class, 'index'])
+        ->name('dashboard');
 
-        $startMonth = now()->startOfMonth()->subMonths(11);
+    // Manajemen fasilitas
+    Route::resource('facilities', FacilityController::class)
+        ->except(['show'])
+        ->names([
+            'index' => 'facilities',
+            'create' => 'facilities.create',
+            'store' => 'facilities.store',
+            'edit' => 'facilities.edit',
+            'update' => 'facilities.update',
+            'destroy' => 'facilities.destroy',
+        ]);
 
-        $monthlyLoans = Loan::where('created_at', '>=', $startMonth)
-            ->get(['created_at'])
-            ->groupBy(fn ($loan) => $loan->created_at->format('Y-m'));
+    // Pengajuan peminjaman Admin
+    Route::get('/pengajuan', [AdminLoanController::class, 'index'])
+        ->name('loans');
 
-        $labels = [];
-        $trend = [];
+    Route::get('/pengajuan/{loan}/dokumen/{document}', [AdminLoanController::class, 'downloadDocument'])
+        ->name('loan.document');
 
-        for ($i = 11; $i >= 0; $i--) {
-            $month = now()->startOfMonth()->subMonths($i);
-            $key = $month->format('Y-m');
+    Route::get('/pengajuan/{loan}', [AdminLoanController::class, 'show'])
+        ->name('loan.detail');
 
-            $labels[] = $month->locale('id')->isoFormat('MMM');
-            $trend[] = $monthlyLoans->get($key)?->count() ?? 0;
-        }
+    // Menu Admin lainnya
+    Route::get('/verifikasi', [VerificationController::class, 'index'])
+        ->name('verification');
 
-        return view('admin.dashboard', compact(
-            'totalLoans',
-            'approvedLoans',
-            'pendingLoans',
-            'recentLoans',
-            'labels',
-            'trend'
-        ));
-    })->name('dashboard');
+    Route::post('/verifikasi/{loan}/approve', [VerificationController::class, 'approve'])
+        ->name('verification.approve');
 
-    Route::resource('facilities', FacilityController::class)->names([
-        'index' => 'facilities',
-        'create' => 'facilities.create',
-        'store' => 'facilities.store',
-        'show' => 'facilities.show',
-        'edit' => 'facilities.edit',
-        'update' => 'facilities.update',
-        'destroy' => 'facilities.destroy',
-    ]);
+    Route::post('/verifikasi/{loan}/reject', [VerificationController::class, 'reject'])
+        ->name('verification.reject');
 
-    Route::get('/pengajuan', [LoanController::class, 'adminIndex'])->name('loans');
-    Route::get('/pengajuan/{loan}/dokumen/{document}', [LoanController::class, 'adminDownloadDocument'])->name('loan.document');
-    Route::get('/pengajuan/{loan}', [LoanController::class, 'adminShow'])->name('loan.detail');
-    Route::get('/verifikasi', [LoanController::class, 'verificationIndex'])
-    ->name('verification');
-    Route::post('/pengajuan/{loan}/keputusan', [LoanController::class, 'processDecision'])
-    ->name('loan.decision');
-    Route::view('/riwayat-persetujuan', 'admin.approvals', ['role' => 'admin'])->name('approvals');
-    Route::view('/serah-terima', 'admin.handover', ['role' => 'admin'])->name('handover');
-    Route::view('/kerusakan', 'admin.damage', ['role' => 'admin'])->name('damage');
-    Route::view('/laporan', 'admin.reports', ['role' => 'admin'])->name('reports');
-    Route::view('/pengguna', 'admin.users', ['role' => 'admin'])->name('users');
-    Route::view('/pengaturan', 'admin.profile', ['role' => 'admin'])->name('profile');
+    Route::get('/riwayat-persetujuan', [VerificationController::class, 'history'])
+        ->name('approvals');
+
+    Route::get('/serah-terima', [HandoverController::class, 'index'])
+        ->name('handover');
+
+    Route::post('/serah-terima/{loan}', [HandoverController::class, 'storeHandover'])
+        ->name('handover.store');
+
+    Route::post('/pengembalian/{loan}', [HandoverController::class, 'storeReturn'])
+        ->name('return.store');
+
+    Route::get('/kerusakan', [DamageReportController::class, 'index'])
+        ->name('damage');
+
+    Route::post('/kerusakan', [DamageReportController::class, 'store'])
+        ->name('damage.store');
+
+    Route::post('/kerusakan/{damageReport}/resolve', [DamageReportController::class, 'resolve'])
+        ->name('damage.resolve');
 });

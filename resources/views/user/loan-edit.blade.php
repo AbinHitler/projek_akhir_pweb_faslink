@@ -132,20 +132,38 @@
         <h3 class="form-section-title">3. Fasilitas yang Dipinjam</h3>
 
         <div class="row g-3">
-            @foreach($facilities as $facility)
-                @php($current = $loan->facilities->firstWhere('id', $facility->id))
-                <div class="col-md-6">
-                    <div class="border rounded p-3 h-100">
-                        <label class="form-check-label fw-semibold">
-                            <input class="form-check-input me-2" type="checkbox" name="facilities[{{ $facility->id }}]" value="{{ old('facilities.'.$facility->id, $current?->pivot->quantity ?? 1) }}" @checked(old('facilities.'.$facility->id) !== null || $current)>
-                            {{ $facility->name }}
-                        </label>
-                        <div class="small text-muted">{{ ucfirst($facility->type) }} @if($facility->capacity) · Kapasitas {{ $facility->capacity }} orang @endif</div>
-                        @if($facility->type === 'barang')<small class="text-muted">Stok tersedia: {{ $facility->stock_total - $facility->stock_damaged }}</small>@endif
-                    </div>
-                </div>
-            @endforeach
-            <div class="col-12"><small class="text-muted">Centang fasilitas yang ingin dipinjam. Untuk barang, ubah jumlah pada nilai fasilitas jika diperlukan.</small></div>
+            <div class="col-md-8">
+                <label class="form-label">Pilih fasilitas *</label>
+
+                <select id="facility_name" name="facility_name" class="form-select" required>
+                    <option value="">Pilih fasilitas</option>
+
+                    @forelse($facilities->groupBy('type') as $type => $group)
+                        <optgroup label="{{ ucfirst($type) }}">
+                            @foreach($group as $facility)
+                                <option
+                                    value="{{ $facility->name }}"
+                                    @selected(old('facility_name', $loan->facility_name) === $facility->name)>
+                                    {{ $facility->name }}@if($facility->type === 'barang' && $facility->available_stock !== null) (stok {{ $facility->available_stock }})@endif
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @empty
+                        <option value="" disabled>Belum ada fasilitas tersedia</option>
+                    @endforelse
+                </select>
+            </div>
+
+            <div class="col-md-4">
+                <label class="form-label">Jumlah barang</label>
+                <input
+                    name="quantity"
+                    type="number"
+                    min="1"
+                    class="form-control"
+                    required
+                    value="{{ old('quantity', $loan->quantity) }}">
+            </div>
 
             <div class="col-12">
                 <label class="form-label">

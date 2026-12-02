@@ -9,13 +9,15 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnsureAdmin
 {
+    /**
+     * Pastikan hanya admin yang sudah login yang bisa mengakses halaman admin.
+     */
     public function handle(Request $request, Closure $next): Response
     {
-        if (!Auth::check()) {
-            return redirect()->guest(route('login'));
+        if (! Auth::check() || Auth::user()->role !== 'admin') {
+            return redirect()->guest(route('login'))
+                ->with('error', 'Silakan login sebagai admin untuk mengakses halaman ini.');
         }
-
-        abort_unless(Auth::user()->role === 'admin', 403, 'Halaman ini hanya dapat diakses admin.');
 
         return $next($request);
     }

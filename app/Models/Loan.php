@@ -5,10 +5,19 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Loan extends Model
 {
+    public const STATUS_LABELS = [
+        'pending' => 'Menunggu',
+        'approved' => 'Disetujui',
+        'rejected' => 'Ditolak',
+        'in-use' => 'Sedang Digunakan',
+        'completed' => 'Selesai',
+        'cancelled' => 'Dibatalkan',
+    ];
+
     protected $fillable = [
         'code', 'user_id', 'activity_name', 'organization', 'description',
         'responsible_name', 'responsible_contact', 'participant_count',
@@ -25,14 +34,14 @@ class Loan extends Model
         ];
     }
 
-    public function facilities(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
-    {
-        return $this->belongsToMany(Facility::class, 'loan_facilities')->withPivot('quantity')->withTimestamps();
-    }
-
     public function documents(): HasMany
     {
         return $this->hasMany(LoanDocument::class);
+    }
+
+    public function statusLabel(): string
+    {
+        return self::STATUS_LABELS[$this->status] ?? ucfirst((string) $this->status);
     }
 
     public function user(): BelongsTo
@@ -40,13 +49,13 @@ class Loan extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function approvalHistories(): HasMany
+    public function handover(): HasOne
     {
-        return $this->hasMany(ApprovalHistory::class);
+        return $this->hasOne(Handover::class);
     }
 
-    public function revisions(): HasMany
+    public function loanReturn(): HasOne
     {
-        return $this->hasMany(LoanRevision::class);
+        return $this->hasOne(LoanReturn::class, 'loan_id');
     }
 }

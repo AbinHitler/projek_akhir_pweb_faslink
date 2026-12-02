@@ -1,70 +1,110 @@
+
 @extends('layouts.app')
 
 @section('title', 'Katalog Fasilitas')
 @section('heading', 'Katalog Fasilitas')
-@section('subheading', 'Cari fasilitas kampus yang kamu butuhkan.')
 
 @section('content')
-<div class="card-soft mb-3 p-3">
-    <form method="GET" action="{{ route('user.catalog') }}" class="row g-2 align-items-end">
-        <div class="col-md-6">
-            <label class="form-label" for="search">Cari fasilitas</label>
-            <input class="form-control" id="search" name="search" value="{{ request('search', request('q')) }}" placeholder="Nama fasilitas...">
-        </div>
-        <div class="col-md-4">
-            <label class="form-label" for="type">Jenis fasilitas</label>
-            <select class="form-select" id="type" name="type">
-                <option value="">Semua jenis</option>
-                <option value="gedung" @selected(request('type') === 'gedung')>Gedung</option>
-                <option value="ruangan" @selected(request('type') === 'ruangan')>Ruangan</option>
-                <option value="barang" @selected(request('type') === 'barang')>Barang</option>
-            </select>
-        </div>
-        <div class="col-md-2 d-grid">
-            <button class="btn btn-primary" type="submit">Cari</button>
-        </div>
-    </form>
+<div class="page-intro">
+    <div>
+        <h1>Katalog Fasilitas</h1>
+        <p class="muted">
+            Lihat fasilitas kampus yang aktif dan dalam kondisi baik.
+        </p>
+    </div>
 </div>
 
-<div class="row g-3">
-    @forelse($facilities as $facility)
-        <div class="col-sm-6 col-xl-4">
-            <div class="facility-card h-100">
-                <div class="body">
-                    <div class="name">
-                        <span>{{ $facility->name }}</span>
-                        <span class="status {{ $facility->condition === 'baik' ? 'approved' : 'warn' }}">
-                            {{ ucfirst($facility->condition) }}
+<div class="panel">
+    <form method="GET" class="row g-2 mb-4">
+        <div class="col-md-7">
+            <input
+                name="search"
+                value="{{ request('search') }}"
+                class="form-control"
+                placeholder="Cari nama fasilitas..."
+            >
+        </div>
+
+        <div class="col-md-3">
+            <select name="type" class="form-select">
+                <option value="">Semua jenis</option>
+
+                @foreach([
+                    'gedung' => 'Gedung',
+                    'ruangan' => 'Ruangan',
+                    'barang' => 'Barang'
+                ] as $key => $label)
+                    <option
+                        value="{{ $key }}"
+                        @selected(request('type') === $key)
+                    >
+                        {{ $label }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        <div class="col-md-2">
+            <button class="btn btn-primary w-100">Cari</button>
+        </div>
+    </form>
+
+    <div class="row g-3">
+        @forelse($facilities as $facility)
+            <div class="col-md-6 col-xl-4">
+                <div class="border rounded-3 p-3 h-100">
+
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="badge text-bg-light">
+                            {{ ucfirst($facility->type) }}
+                        </span>
+
+                        <span class="badge text-bg-success">
+                            Tersedia
                         </span>
                     </div>
-                    <div class="meta">
-                        <div class="mb-1">{{ ucfirst($facility->type) }}</div>
-                        @if($facility->location)
-                            <div class="mb-1"><i class="bi bi-geo-alt"></i> {{ $facility->location }}</div>
+
+                    <h5>{{ $facility->name }}</h5>
+
+                    <p class="text-muted small mb-2">
+                        @if($facility->type === 'ruangan')
+                            {{ $facility->parent?->name }}
+                        @else
+                            {{ $facility->location ?: 'Lokasi belum diisi' }}
                         @endif
-                        @if($facility->type === 'ruangan' && $facility->capacity)
-                            <div class="mb-1"><i class="bi bi-people"></i> Kapasitas {{ $facility->capacity }} orang</div>
-                        @endif
-                        @if($facility->type === 'barang')
-                            <div class="mb-1"><i class="bi bi-box-seam"></i> Stok tersedia {{ $facility->available_stock }} unit</div>
-                        @endif
-                        @if($facility->category)
-                            <div><i class="bi bi-tag"></i> {{ $facility->category->name }}</div>
-                        @endif
-                    </div>
-                    <div class="spacer"></div>
-                    <a class="btn-detail" href="{{ route('user.facility.detail', $facility) }}">
-                        Lihat Detail <i class="bi bi-arrow-right"></i>
+                    </p>
+
+                    @if($facility->type === 'ruangan')
+                        <p class="small mb-3">
+                            Kapasitas: {{ $facility->capacity }} orang
+                        </p>
+                    @elseif($facility->type === 'barang')
+                        <p class="small mb-3">
+                            Stok tersedia: {{ $facility->available_stock }} unit
+                        </p>
+                    @else
+                        <p class="small mb-3">
+                            {{ Str::limit($facility->description, 80) }}
+                        </p>
+                    @endif
+
+                    <a
+                        href="{{ route('user.facility.detail', $facility) }}"
+                        class="btn btn-outline-primary btn-sm"
+                    >
+                        Lihat Detail
                     </a>
                 </div>
             </div>
-        </div>
-    @empty
-        <div class="col-12">
-            <div class="empty-state">Belum ada fasilitas yang tersedia atau fasilitas tidak ditemukan.</div>
-        </div>
-    @endforelse
-</div>
+        @empty
+            <div class="col-12">
+                <div class="text-center text-muted py-5">
+                    Belum ada fasilitas yang tersedia.
+                </div>
+            </div>
+        @endforelse
+    </div>
 
-<div class="mt-4">{{ $facilities->links() }}</div>
+    {{ $facilities->links() }}
+</div>
 @endsection

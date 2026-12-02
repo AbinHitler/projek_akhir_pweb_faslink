@@ -17,7 +17,7 @@ return new class extends Migration
         }
 
         DB::table('users')->updateOrInsert(
-            ['email' => 'admin@fastlink.test'],
+            ['email' => 'admin@faslink.test'],
             [
                 'name' => 'Admin FASLINK',
                 'password' => Hash::make('admin123'),
@@ -30,7 +30,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        DB::table('users')->where('email', 'admin@fastlink.test')->delete();
+        DB::table('users')->where('email', 'admin@faslink.test')->delete();
 
         if (Schema::hasColumn('users', 'nim')) {
             Schema::table('users', function (Blueprint $table) {

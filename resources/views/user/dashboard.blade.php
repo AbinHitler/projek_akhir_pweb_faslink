@@ -1,120 +1,109 @@
 @extends('layouts.app')
 
 @section('title', 'Dashboard Mahasiswa')
-@section('heading', 'Halo, ' . $user->name . '! 👋')
-@section('subheading', 'Selamat datang di FASLINK. Yuk, pinjam fasilitas kampus dengan mudah.')
+@section('heading', 'Dashboard')
 
 @section('content')
+<div class="welcome-row simple-welcome">
+  <div>
+    <h1>Halo, Mahasiswa</h1>
+    <p class="muted">Cari fasilitas kampus dan ajukan peminjaman untuk kegiatanmu.</p>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-primary" href="{{ route('user.catalog') }}">
+      <i class="bi bi-grid me-1"></i>Lihat Fasilitas
+    </a>
+    <a class="btn btn-outline-primary" href="{{ route('user.loan.create') }}">
+      <i class="bi bi-plus-lg me-1"></i>Buat Pengajuan
+    </a>
+  </div>
+</div>
 
 <div class="row g-3 mb-4">
-    <div class="col-md-4">
-        <div class="stat-tile">
-            <span class="stat-icon blue">
-                <i class="bi bi-bank"></i>
-            </span>
-            <div>
-                <strong>{{ $totalBuildings }}</strong>
-                <small>Gedung</small>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="stat-tile">
-            <span class="stat-icon cream">
-                <i class="bi bi-door-open"></i>
-            </span>
-            <div>
-                <strong>{{ $totalRooms }}</strong>
-                <small>Ruangan</small>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="stat-tile">
-            <span class="stat-icon blue">
-                <i class="bi bi-box-seam"></i>
-            </span>
-            <div>
-                <strong>{{ $totalItems }}</strong>
-                <small>Barang</small>
-            </div>
-        </div>
-    </div>
-</div>
-
-<div class="hero-panel mb-4">
-    <div>
-        <h2>
-            Pinjam Fasilitas Kampus
-            <br>
-            Lebih Mudah dengan FASLINK!
-        </h2>
-
-        <p>
-            Cari, ajukan, dan pantau peminjaman fasilitas kampus
-            dalam satu sistem.
-        </p>
-
-        <a href="{{ route('user.catalog') }}" class="btn btn-primary">
-            Cari Fasilitas
-            <i class="bi bi-arrow-right ms-1"></i>
-        </a>
-    </div>
-</div>
-
-<div class="card-soft p-3 p-md-4">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
+  @foreach ([
+      ['label' => 'Fasilitas Tersedia', 'value' => $stats['total']],
+      ['label' => 'Gedung', 'value' => $stats['gedung']],
+      ['label' => 'Ruangan', 'value' => $stats['ruangan']],
+      ['label' => 'Barang', 'value' => $stats['barang']],
+  ] as $stat)
+    <div class="col-6 col-md-3">
+      <div class="stat-card">
         <div>
-            <h3 class="mb-1">Pengajuan Terbaru</h3>
-            <small class="text-muted">
-                Daftar peminjaman fasilitas yang kamu ajukan.
-            </small>
+          <strong>{{ $stat['value'] }}</strong>
+          <small>{{ $stat['label'] }}</small>
         </div>
-
-        <a href="{{ route('user.loans') }}" class="btn btn-primary btn-sm px-3">
-            Lihat Semua
-            <i class="bi bi-arrow-right ms-1"></i>
-        </a>
+      </div>
     </div>
-
-    @forelse($recentLoans as $loan)
-        <div class="list-row">
-            <span class="ico">
-                <i class="bi bi-calendar-check"></i>
-            </span>
-
-            <div class="grow">
-                <b>{{ $loan->activity_name }}</b>
-                <small>
-                    {{ $loan->facility_name ?? 'Fasilitas belum ditentukan' }}
-                    ·
-                    {{ $loan->created_at?->format('d/m/Y') ?? '-' }}
-                </small>
-            </div>
-
-            <span class="status {{ $loan->status }}">
-                {{ $label[$loan->status] ?? ucfirst($loan->status) }}
-            </span>
-
-            <a
-                class="text-link"
-                href="{{ route('user.loan.detail', $loan->code) }}"
-                aria-label="Lihat detail pengajuan"
-            >
-                <i class="bi bi-chevron-right"></i>
-            </a>
-        </div>
-    @empty
-        <div class="text-center py-4">
-            <i class="bi bi-inbox fs-1 text-muted"></i>
-            <p class="mb-2 mt-2">Belum ada pengajuan peminjaman.</p>
-            <a href="{{ route('user.catalog') }}" class="btn btn-outline-primary btn-sm">
-                Cari Fasilitas
-            </a>
-        </div>
-    @endforelse
+  @endforeach
 </div>
 
+<div class="panel mb-4">
+  <div class="section-heading mt-0">
+    <h3>Fasilitas tersedia</h3>
+    <a href="{{ route('user.catalog') }}">Lihat semua</a>
+  </div>
+
+  @if ($facilities->isEmpty())
+    <p class="text-muted mb-0">Belum ada fasilitas yang tersedia.</p>
+  @else
+    <div class="row g-3">
+      @foreach ($facilities as $facility)
+        <div class="col-md-6 col-xl-4">
+          <div class="facility-card h-100">
+            <div class="facility-placeholder">
+              <i class="bi {{ ['gedung' => 'bi-buildings', 'ruangan' => 'bi-door-open', 'barang' => 'bi-box-seam'][$facility->type] ?? 'bi-building' }}"></i>
+            </div>
+
+            <div class="p-3">
+              <div>
+                <span class="badge text-bg-light">{{ ucfirst($facility->type) }}</span>
+              </div>
+
+              <h5 class="mb-0">{{ $facility->name }}</h5>
+
+              <small class="text-muted">
+                @if ($facility->type === 'ruangan')
+                  {{ $facility->parent?->name ?? 'Lokasi belum diisi' }}
+                @else
+                  {{ $facility->location ?: 'Lokasi belum diisi' }}
+                @endif
+              </small>
+
+              @if ($facility->type === 'ruangan')
+                <small>Kapasitas: {{ $facility->capacity ?? '-' }} orang</small>
+              @elseif ($facility->type === 'barang')
+                <small>Stok tersedia: {{ $facility->available_stock }} unit</small>
+              @endif
+
+              <a href="{{ route('user.facility.detail', $facility) }}" class="btn btn-outline-primary btn-sm mt-2">
+                Lihat Detail
+              </a>
+            </div>
+          </div>
+        </div>
+      @endforeach
+    </div>
+  @endif
+</div>
+
+<div class="panel">
+  <div class="section-heading mt-0">
+    <h3>Pengajuan terbaru</h3>
+    <a href="{{ route('user.loans') }}">Lihat semua</a>
+  </div>
+
+  @if ($recentLoans->isEmpty())
+    <p class="text-muted mb-0">Belum ada pengajuan.</p>
+  @else
+    @foreach ($recentLoans as $loan)
+      <div class="list-row">
+        <div>
+          <b>{{ $loan->code }} · {{ $loan->activity_name }}</b>
+          <small>{{ $loan->facility_name }} · {{ $loan->start_at->format('d M Y') }}</small>
+        </div>
+        @include('partials.loan-status', ['status' => $loan->status])
+      </div>
+    @endforeach
+  @endif
+</div>
 @endsection

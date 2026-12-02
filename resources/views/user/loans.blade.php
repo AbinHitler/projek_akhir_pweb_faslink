@@ -1,10 +1,100 @@
 @extends('layouts.app')
-@section('title','Pengajuan Saya')
-@section('heading','Pengajuan Saya')
-@section('subheading','Daftar pengajuan yang kamu buat.')
+
+@section('title', 'Pengajuan Saya')
+@section('heading', 'Pengajuan Saya')
+
 @section('content')
-<div class="d-flex justify-content-end mb-3"><a class="btn btn-primary" href="{{ route('user.loan.create') }}">Buat Pengajuan</a></div>
-<div class="card-soft table-responsive"><table class="table align-middle"><thead><tr><th>Kode</th><th>Kegiatan</th><th>Fasilitas</th><th>Jadwal</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
-@forelse($loans as $loan)<tr><td>{{ $loan->code }}</td><td>{{ $loan->activity_name }}</td><td>{{ $loan->facilities->pluck('name')->join(', ') ?: $loan->facility_name }}</td><td>{{ $loan->start_at->format('d/m/Y H:i') }} – {{ $loan->end_at->format('H:i') }}</td><td>{{ config('faslink.status')[$loan->status] ?? ucfirst(str_replace('_',' ',$loan->status)) }}</td><td><a href="{{ route('user.loan.detail',$loan) }}">Detail</a>@if($loan->status==='pending_admin') | <a href="{{ route('user.loan.edit',$loan) }}">Edit</a>@endif</td></tr>@empty<tr><td colspan="6" class="text-center text-muted">Belum ada pengajuan.</td></tr>@endforelse
-</tbody></table>{{ $loans->links() }}</div>
+<div class="page-intro">
+    <div>
+        <h1>Pengajuan Saya</h1>
+        <p class="muted">Pantau status pengajuan peminjaman fasilitasmu.</p>
+    </div>
+
+    <a class="btn btn-primary" href="{{ route('user.loan.create') }}">
+        <i class="bi bi-plus-lg me-1"></i>Buat Pengajuan
+    </a>
+</div>
+
+@if (session('success'))
+    <div class="alert alert-success">{{ session('success') }}</div>
+@endif
+
+<div class="filter-pills mb-3">
+    <button class="active" data-status-filter="all">Semua</button>
+    @foreach(['pending', 'approved', 'in-use', 'rejected', 'completed'] as $status)
+        <button data-status-filter="{{ $status }}">{{ \App\Models\Loan::STATUS_LABELS[$status] }}</button>
+    @endforeach
+</div>
+
+<div class="panel table-responsive">
+    <table class="table align-middle">
+        <thead>
+            <tr>
+                <th>Kode</th>
+                <th>Kegiatan</th>
+                <th>Fasilitas</th>
+                <th>Tanggal</th>
+                <th>Status</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+
+        <tbody id="loanRows">
+            @forelse($loans as $loan)
+                <tr data-status="{{ $loan->status }}">
+                    <td>{{ $loan->code }}</td>
+                    <td>{{ $loan->activity_name }}</td>
+                    <td>{{ $loan->facility_name }}</td>
+                    <td>{{ $loan->start_at->format('d M Y H:i') }}</td>
+
+                    <td>
+                        @include('partials.loan-status', ['status' => $loan->status])
+                    </td>
+
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <a href="{{ route('user.loan.detail', $loan->id) }}">
+                                Detail
+                            </a>
+
+                            @if($loan->status === 'pending')
+                                <a href="{{ route('user.loan.edit', $loan->id) }}">
+                                    Edit
+                                </a>
+
+                                <form
+                                    action="{{ route('user.loan.destroy', $loan->id) }}"
+                                    method="POST"
+                                    onsubmit="return confirm('Yakin ingin membatalkan pengajuan ini?')">
+
+                                    @csrf
+                                    @method('DELETE')
+
+                                    <button
+                                        type="submit"
+                                        class="btn btn-sm btn-outline-danger">
+                                        Batalkan
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
+                    </td>
+                </tr>
+
+            @empty
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">
+                        Belum ada pengajuan. Klik “Buat Pengajuan” untuk memulai.
+                    </td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    @if($loans->hasPages())
+        <div class="p-3">
+            {{ $loans->links() }}
+        </div>
+    @endif
+</div>
 @endsection

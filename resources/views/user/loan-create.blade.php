@@ -1,39 +1,114 @@
 @extends('layouts.app')
-@section('title', 'Form Pengajuan Peminjaman')
-@section('heading', 'Form Pengajuan Peminjaman')
-@section('subheading', 'Lengkapi data kegiatan, pilih satu atau beberapa fasilitas, dan unggah KTM.')
+
+@section('title', 'Form Pengajuan')
+@section('heading', 'Pengajuan Peminjaman')
+
 @section('content')
-<div class="card-soft">
-    <form method="POST" action="{{ route('user.loan.store') }}" enctype="multipart/form-data">
+<div class="page-intro">
+    <div>
+        <h1>Form Pengajuan Peminjaman</h1>
+        <p class="muted">Lengkapi informasi kegiatan dan fasilitas yang ingin dipinjam.</p>
+    </div>
+</div>
+
+@if ($errors->any())
+    <div class="alert alert-danger">
+        <strong>Pengajuan belum dapat dikirim.</strong>
+        <ul class="mb-0 mt-2">
+            @foreach ($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    </div>
+@endif
+
+<div class="panel">
+    <form action="{{ route('user.loan.store') }}" method="POST" enctype="multipart/form-data">
         @csrf
+
+        <h3 class="form-section-title">1. Informasi Kegiatan</h3>
         <div class="row g-3">
-            <div class="col-md-6"><label class="form-label">Nama kegiatan *</label><input class="form-control" name="activity_name" value="{{ old('activity_name') }}" maxlength="150" required>@error('activity_name')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-md-6"><label class="form-label">Nama organisasi / UKM</label><input class="form-control" name="organization" value="{{ old('organization') }}" maxlength="150" pattern="[A-Za-zÀ-ÿ .&()'-]+" title="Nama organisasi tidak boleh mengandung angka.">@error('organization')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-12"><label class="form-label">Deskripsi / tujuan kegiatan *</label><textarea class="form-control" name="description" rows="3" maxlength="5000" required>{{ old('description') }}</textarea>@error('description')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-md-6"><label class="form-label">Nama penanggung jawab *</label><input class="form-control" name="responsible_name" value="{{ old('responsible_name', auth()->user()->name) }}" maxlength="150" pattern="[A-Za-zÀ-ÿ .'-]+" title="Nama hanya boleh berisi huruf." required>@error('responsible_name')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-md-6"><label class="form-label">Nomor HP penanggung jawab *</label><input class="form-control" name="responsible_contact" value="{{ old('responsible_contact') }}" inputmode="tel" pattern="[0-9+()\- ]{8,20}" maxlength="20" placeholder="08xxxxxxxxxx" required>@error('responsible_contact')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-md-6"><label class="form-label">Jumlah peserta *</label><input type="number" class="form-control" name="participant_count" min="1" value="{{ old('participant_count',1) }}" required>@error('participant_count')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-md-6"><label class="form-label">Kartu Tanda Mahasiswa (KTM) *</label><input type="file" class="form-control" name="ktm" accept=".jpg,.jpeg,.png,.pdf" required><div class="form-text">Wajib diunggah. JPG, JPEG, PNG, atau PDF; maksimal 5 MB.</div>@error('ktm')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-md-6"><label class="form-label">Tanggal dan jam mulai *</label><input id="start_at" type="datetime-local" class="form-control" name="start_at" value="{{ old('start_at') }}" min="{{ now()->format('Y-m-d\\TH:i') }}" required>@error('start_at')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-            <div class="col-md-6"><label class="form-label">Tanggal dan jam selesai *</label><input id="end_at" type="datetime-local" class="form-control" name="end_at" value="{{ old('end_at') }}" required>@error('end_at')<div class="text-danger small">{{ $message }}</div>@enderror</div>
+            <div class="col-md-6">
+                <label class="form-label">Nama kegiatan *</label>
+                <input name="activity_name" class="form-control" required maxlength="150" value="{{ old('activity_name') }}" placeholder="Contoh: Seminar Nasional">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Organisasi / UKM</label>
+                <input name="organization" class="form-control" maxlength="150" value="{{ old('organization') }}" placeholder="Nama organisasi">
+            </div>
+            <div class="col-12">
+                <label class="form-label">Deskripsi / tujuan kegiatan *</label>
+                <textarea name="description" class="form-control" rows="3" required>{{ old('description') }}</textarea>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Penanggung jawab *</label>
+                <input name="responsible_name" class="form-control" required maxlength="150" value="{{ old('responsible_name') }}">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Kontak penanggung jawab *</label>
+                <input name="responsible_contact" class="form-control" required maxlength="30" value="{{ old('responsible_contact') }}" placeholder="08xxxxxxxxxx">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Jumlah peserta *</label>
+                <input name="participant_count" type="number" min="1" class="form-control" required value="{{ old('participant_count') }}">
+            </div>
         </div>
-        <hr class="my-4"><h5>Fasilitas yang diajukan *</h5><p class="text-muted small">Pilih satu atau beberapa fasilitas. Untuk barang, masukkan jumlah unit. Jumlah peserta akan dibandingkan dengan kapasitas setiap ruangan.</p>
+
+        <hr>
+
+        <h3 class="form-section-title">2. Jadwal Peminjaman</h3>
         <div class="row g-3">
-        @foreach($facilities as $facility)
-            <div class="col-md-6"><div class="border rounded p-3 h-100">
-                <div class="form-check"><input class="form-check-input facility-check" type="checkbox" id="facility-{{ $facility->id }}" name="facilities[{{ $facility->id }}]" value="{{ old('facilities.'.$facility->id, 1) }}" data-facility-id="{{ $facility->id }}" data-facility-type="{{ $facility->type }}" @checked(old('facilities.'.$facility->id))>
-                    <label class="form-check-label fw-semibold" for="facility-{{ $facility->id }}">{{ $facility->name }} <span class="text-muted">({{ ucfirst($facility->type) }})</span></label></div>
-                @if($facility->type === 'ruangan')<div class="small text-muted mt-1">Kapasitas: {{ $facility->capacity ?? 'Belum ditentukan' }} orang</div>@elseif($facility->type === 'barang')<div class="small text-muted mt-1">Stok tersedia: {{ $facility->available_stock }} unit</div>@endif
-                <div class="mt-2"><label class="small">Jumlah unit</label><input type="number" class="form-control form-control-sm facility-quantity" data-for="{{ $facility->id }}" min="1" max="{{ $facility->type === 'barang' ? max(1,$facility->available_stock) : 1 }}" value="{{ old('facilities.'.$facility->id,1) }}" {{ old('facilities.'.$facility->id) ? '' : 'disabled' }}></div>
-                @error('facilities.'.$facility->id)<div class="text-danger small">{{ $message }}</div>@enderror
-            </div></div>
-        @endforeach
+            <div class="col-md-6">
+                <label class="form-label">Tanggal mulai *</label>
+                <input id="start_at" name="start_at" type="datetime-local" class="form-control" required value="{{ old('start_at') }}">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Tanggal selesai *</label>
+                <input id="end_at" name="end_at" type="datetime-local" class="form-control" required value="{{ old('end_at') }}">
+            </div>
         </div>
-        @error('facilities')<div class="text-danger small mt-2">{{ $message }}</div>@enderror
-        <div class="mt-4"><label class="form-label">Dokumen pendukung (opsional)</label><input type="file" class="form-control" name="document" accept=".pdf,.doc,.docx"><div class="form-text">PDF, DOC, atau DOCX; maksimal 5 MB.</div>@error('document')<div class="text-danger small">{{ $message }}</div>@enderror</div>
-        <div class="mt-3"><label class="form-label">Catatan tambahan</label><textarea class="form-control" name="additional_notes" rows="2">{{ old('additional_notes') }}</textarea></div>
+
+        <hr>
+
+        <h3 class="form-section-title">3. Fasilitas yang Dipinjam</h3>
+        <div class="row g-3">
+            <div class="col-md-8">
+                <label class="form-label">Pilih fasilitas *</label>
+                <select id="facility_name" name="facility_name" class="form-select" required>
+                    <option value="">Pilih fasilitas</option>
+                    @forelse($facilities->groupBy('type') as $type => $group)
+                        <optgroup label="{{ ucfirst($type) }}">
+                            @foreach($group as $facility)
+                                <option value="{{ $facility->name }}" @selected(old('facility_name', request('facility')) === $facility->name)>
+                                    {{ $facility->name }}@if($facility->type === 'barang' && $facility->available_stock !== null) (stok {{ $facility->available_stock }})@endif
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @empty
+                        <option value="" disabled>Belum ada fasilitas tersedia</option>
+                    @endforelse
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Jumlah barang</label>
+                <input name="quantity" type="number" min="1" value="{{ old('quantity', 1) }}" class="form-control" required>
+            </div>
+            <div class="col-12">
+                <label class="form-label">Proposal / dokumen persyaratan (PDF/DOC/DOCX, maks. 5 MB)</label>
+                <input name="document" type="file" class="form-control" accept=".pdf,.doc,.docx">
+            </div>
+            <div class="col-12">
+                <label class="form-label">Catatan tambahan</label>
+                <textarea name="additional_notes" class="form-control" rows="2">{{ old('additional_notes') }}</textarea>
+            </div>
+        </div>
+
         @include('user.partials.availability-calendar')
-        <div class="d-flex justify-content-end gap-2 mt-4"><a href="{{ route('user.catalog') }}" class="btn btn-light">Batal</a><button type="submit" class="btn btn-primary">Kirim Pengajuan</button></div>
+
+        <div class="d-flex justify-content-end gap-2 mt-4">
+            <a class="btn btn-light" href="{{ route('user.catalog') }}">Batal</a>
+            <button class="btn btn-primary" type="submit">Kirim Pengajuan <i class="bi bi-send ms-1"></i></button>
+        </div>
     </form>
 </div>
 @endsection

@@ -12,23 +12,17 @@ class FacilityCatalogController extends Controller
     {
         $facilities = Facility::with(['parent', 'category'])
             ->where('status', 'aktif')
-            ->when($request->filled('type'), fn ($query) => $query->where('type', $request->string('type')->toString()))
-            ->when($request->filled('search'), fn ($query) => $query->where('name', 'like', '%' . $request->string('search')->toString() . '%'))
-            ->when($request->filled('q'), fn ($query) => $query->where('name', 'like', '%' . $request->string('q')->toString() . '%'))
-            ->orderBy('type')
-            ->orderBy('name')
-            ->paginate(12)
-            ->withQueryString();
+            ->where('condition', 'baik')
+            ->when($request->filled('type'), fn ($q) => $q->where('type', (string) $request->input('type')))
+            ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', '%'.(string) $request->input('search').'%'))
+            ->orderBy('type')->orderBy('name')->paginate(12)->withQueryString();
 
-        return view('user.catalog', compact('facilities'));
+        return view('user.catalog', ['facilities' => $facilities, 'role' => 'user']);
     }
 
     public function show(Facility $facility): View
     {
-        abort_unless($facility->status === 'aktif', 404);
-
-        return view('user.facility-detail', [
-            'facility' => $facility->load(['parent', 'category']),
-        ]);
+        abort_unless($facility->status === 'aktif' && $facility->condition === 'baik', 404);
+        return view('user.facility-detail', ['facility' => $facility->load(['parent', 'category']), 'role' => 'user']);
     }
 }
